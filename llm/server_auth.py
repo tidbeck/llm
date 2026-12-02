@@ -67,4 +67,9 @@ def revoke_token(db: sqlite3.Connection, caller: TokenOwner, token_id: int) -> b
         "DELETE FROM api_tokens WHERE id = ? AND user = ?", (token_id, caller.user)
     ).rowcount
     db.commit()
+    if deleted == 1:
+        # Evict cached entries so the revoked token stops working immediately in this process
+        for cached_token, (owner, _) in list(_cache.items()):
+            if owner.token_id == token_id:
+                del _cache[cached_token]
     return deleted == 1
