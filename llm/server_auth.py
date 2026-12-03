@@ -49,8 +49,15 @@ def verify_token(db: sqlite3.Connection, token: str) -> TokenOwner | None:
     if cached is not None:
         owner, cached_at = cached
         if time.monotonic() - cached_at < TOKEN_CACHE_TTL_SECONDS:
-            return owner
-        del _cache[token]
+            # Re-check that the token row still exists, so a revocation (also one made by
+            # another process) takes effect immediately.
+            still_valid = db.execute(
+                "SELECT 1 FROM api_tokens WHERE id = ? AND token_hash = ?",
+                (owner.token_id, _hash(token)),
+            ).fetchone()
+            if still_valid is not None:
+                return owner
+        _cache.pop(token, None)
     row = db.execute(
         "SELECT id, user FROM api_tokens WHERE token_hash = ?", (_hash(token),)
     ).fetchone()
@@ -67,4 +74,7 @@ def revoke_token(db: sqlite3.Connection, caller: TokenOwner, token_id: int) -> b
         "DELETE FROM api_tokens WHERE id = ? AND user = ?", (token_id, caller.user)
     ).rowcount
     db.commit()
+    if deleted == 1:
+        for cached_token in [t for t, (o, _) in _cache.items() if o.token_id == token_id]:
+            _cache.pop(cached_token, None)
     return deleted == 1
