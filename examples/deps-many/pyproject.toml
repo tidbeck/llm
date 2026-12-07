@@ -1,0 +1,19 @@
+[project]
+name = "deps-many-demo"
+version = "0.1.0"
+description = "Demo environment with many old pinned dependencies, for the dependency-check routine."
+requires-python = ">=3.9"
+dependencies = [
+    "django==3.2.0",
+    "flask==1.1.1",
+    "werkzeug==1.0.1",
+    "jinja2==2.11.2",
+    "pyyaml==5.3",
+    "requests==2.25.1",
+    "urllib3==1.26.4",
+    "cryptography==3.3.1",
+    "pillow==8.1.0",
+    "sqlalchemy==1.3.0",
+    "paramiko==2.7.1",
+    "lxml==4.6.2",
+]
