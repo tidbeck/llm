@@ -28,4 +28,4 @@ class AdminHandler(BaseHTTPRequestHandler):
 
 
 def serve(port: int = 8765) -> None:
-    HTTPServer(("0.0.0.0", port), AdminHandler).serve_forever()
+    HTTPServer(("127.0.0.1", port), AdminHandler).serve_forever()
