@@ -74,6 +74,7 @@ def test_http_requires_token(export_dir, monkeypatch):
 def test_token_file_rotation(tmp_path, monkeypatch):
     token_file = tmp_path / "token"
     token_file.write_text("one\n")
+    token_file.chmod(0o600)
     monkeypatch.setenv("LLM_EXPORT_TOKEN_FILE", str(token_file))
     monkeypatch.setenv("LLM_EXPORT_TOKEN", "ignored")
     assert export_server.is_authorized("Bearer one")
@@ -82,3 +83,13 @@ def test_token_file_rotation(tmp_path, monkeypatch):
     assert export_server.is_authorized("Bearer two")
     token_file.unlink()
     assert not export_server.is_authorized("Bearer two")
+
+
+def test_token_file_must_be_private(tmp_path, monkeypatch):
+    token_file = tmp_path / "token"
+    token_file.write_text("one\n")
+    token_file.chmod(0o644)
+    monkeypatch.setenv("LLM_EXPORT_TOKEN_FILE", str(token_file))
+    assert not export_server.is_authorized("Bearer one")
+    token_file.chmod(0o600)
+    assert export_server.is_authorized("Bearer one")

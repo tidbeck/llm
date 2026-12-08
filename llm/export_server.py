@@ -12,7 +12,7 @@ EXPORT_DIR = os.environ.get("LLM_EXPORT_DIR", "/var/lib/llm/exports")
 def get_export_token() -> "str | None":
     """Return the configured API token, or None when none is set (deny all).
 
-    ``LLM_EXPORT_TOKEN_FILE`` (a file only the server user can read) takes
+    ``LLM_EXPORT_TOKEN_FILE`` (mode 0600 or stricter, else it is ignored and all requests are denied) takes
     precedence over ``LLM_EXPORT_TOKEN``. It is read on every request, so
     rotating the token means replacing the file, with no restart. Any read
     error means no token, which denies all requests.
@@ -20,6 +20,10 @@ def get_export_token() -> "str | None":
     token_file = os.environ.get("LLM_EXPORT_TOKEN_FILE")
     if token_file:
         try:
+            st = os.stat(token_file)
+            # Refuse a token file that group or others can access.
+            if st.st_mode & 0o077:
+                return None
             return Path(token_file).read_text().strip() or None
         except OSError:
             return None
