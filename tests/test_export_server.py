@@ -93,3 +93,12 @@ def test_token_file_must_be_private(tmp_path, monkeypatch):
     assert not export_server.is_authorized("Bearer one")
     token_file.chmod(0o600)
     assert export_server.is_authorized("Bearer one")
+
+
+def test_http_filesystem_error_is_generic_404(export_dir, monkeypatch):
+    missing = export_dir / "gone.csv"
+    monkeypatch.setattr(export_server, "resolve_export_path", lambda name: missing)
+    status, body = _get(export_dir, monkeypatch, {"Authorization": "Bearer s3cret"})
+    assert status == 404
+    assert str(export_dir).encode() not in body
+    assert b"Traceback" not in body and b"gone.csv" not in body
