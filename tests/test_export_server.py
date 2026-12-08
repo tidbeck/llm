@@ -102,3 +102,9 @@ def test_http_filesystem_error_is_generic_404(export_dir, monkeypatch):
     assert status == 404
     assert str(export_dir).encode() not in body
     assert b"Traceback" not in body and b"gone.csv" not in body
+
+
+def test_server_header_hides_implementation(export_dir):
+    handler = export_server.ExportHandler
+    assert "Python" not in handler.server_version + handler.sys_version
+    assert "BaseHTTP" not in handler.server_version + handler.sys_version
