@@ -53,6 +53,10 @@ def resolve_export_path(name: str) -> "Path | None":
 
 
 class ExportHandler(BaseHTTPRequestHandler):
+    # Do not advertise the server software or Python version in the Server header.
+    server_version = "export"
+    sys_version = ""
+
     def do_GET(self) -> None:
         if not is_authorized(self.headers.get("Authorization")):
             self.send_response(401)
@@ -65,8 +69,13 @@ class ExportHandler(BaseHTTPRequestHandler):
         if path is None:
             self.send_error(404)
             return
-        with open(path, "rb") as handle:
-            data = handle.read()
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            # File vanished or is unreadable: generic response, no details.
+            self.send_error(404)
+            return
         self.send_response(200)
         self.end_headers()
         self.wfile.write(data)
