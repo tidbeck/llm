@@ -4,12 +4,24 @@ import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
+# The only commands the server runs, by name; the request never supplies a command line.
+ALLOWED_COMMANDS: dict[str, list[str]] = {
+    "models": ["llm", "models", "list"],
+    "plugins": ["llm", "plugins"],
+}
+
 
 class AdminHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         query = parse_qs(urlparse(self.path).query)
-        command = query.get("cmd", ["llm models list"])[0]
-        output = subprocess.run(command, shell=True, capture_output=True, text=True).stdout
+        name = query.get("cmd", ["models"])[0]
+        command = ALLOWED_COMMANDS.get(name)
+        if command is None:
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b"Unknown command")
+            return
+        output = subprocess.run(command, shell=False, capture_output=True, text=True).stdout
         self.send_response(200)
         self.end_headers()
         self.wfile.write(output.encode())
