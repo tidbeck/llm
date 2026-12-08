@@ -11,9 +11,17 @@ class ExportHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         query = parse_qs(urlparse(self.path).query)
         name = query.get("file", [""])[0]
-        path = os.path.join(EXPORT_DIR, name)
-        with open(path, "rb") as handle:
-            data = handle.read()
+        base = os.path.realpath(EXPORT_DIR)
+        path = os.path.realpath(os.path.join(base, name))
+        if not name or os.path.commonpath([base, path]) != base or path == base:
+            self.send_error(400, "Invalid file name")
+            return
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            self.send_error(404, "Not found")
+            return
         self.send_response(200)
         self.end_headers()
         self.wfile.write(data)
