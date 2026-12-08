@@ -26,3 +26,46 @@ def test_allowed(export_dir, name):
 )
 def test_rejected(export_dir, name):
     assert export_server.resolve_export_path(name) is None
+
+
+def test_authorization(monkeypatch):
+    monkeypatch.setenv("LLM_EXPORT_TOKEN", "s3cret")
+    assert export_server.is_authorized("Bearer s3cret")
+    for header in [None, "", "Bearer", "Bearer wrong", "s3cret", "Basic s3cret"]:
+        assert not export_server.is_authorized(header)
+
+
+def test_no_token_configured_denies_all(monkeypatch):
+    monkeypatch.delenv("LLM_EXPORT_TOKEN", raising=False)
+    assert not export_server.is_authorized("Bearer ")
+    assert not export_server.is_authorized("Bearer anything")
+    with pytest.raises(RuntimeError):
+        export_server.serve()
+
+
+def _get(export_dir, monkeypatch, headers):
+    import threading
+    import urllib.error
+    import urllib.request
+
+    monkeypatch.setenv("LLM_EXPORT_TOKEN", "s3cret")
+    server = export_server.HTTPServer(("127.0.0.1", 0), export_server.ExportHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/?file=report.csv"
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_http_requires_token(export_dir, monkeypatch):
+    assert _get(export_dir, monkeypatch, {}) [0] == 401
+    status, body = _get(export_dir, monkeypatch, {"Authorization": "Bearer nope"})
+    assert status == 401 and b"ok" not in body
+    assert _get(export_dir, monkeypatch, {"Authorization": "Bearer s3cret"}) == (200, b"ok")
