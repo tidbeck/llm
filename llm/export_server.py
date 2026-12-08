@@ -10,7 +10,19 @@ EXPORT_DIR = os.environ.get("LLM_EXPORT_DIR", "/var/lib/llm/exports")
 
 
 def get_export_token() -> "str | None":
-    """Return the configured API token, or None when none is set (deny all)."""
+    """Return the configured API token, or None when none is set (deny all).
+
+    ``LLM_EXPORT_TOKEN_FILE`` (a file only the server user can read) takes
+    precedence over ``LLM_EXPORT_TOKEN``. It is read on every request, so
+    rotating the token means replacing the file, with no restart. Any read
+    error means no token, which denies all requests.
+    """
+    token_file = os.environ.get("LLM_EXPORT_TOKEN_FILE")
+    if token_file:
+        try:
+            return Path(token_file).read_text().strip() or None
+        except OSError:
+            return None
     return os.environ.get("LLM_EXPORT_TOKEN") or None
 
 
@@ -58,5 +70,5 @@ class ExportHandler(BaseHTTPRequestHandler):
 
 def serve(port: int = 8766) -> None:
     if not get_export_token():
-        raise RuntimeError("LLM_EXPORT_TOKEN must be set to start the export server")
+        raise RuntimeError("LLM_EXPORT_TOKEN or LLM_EXPORT_TOKEN_FILE must be set to start the export server")
     HTTPServer(("127.0.0.1", port), ExportHandler).serve_forever()

@@ -69,3 +69,16 @@ def test_http_requires_token(export_dir, monkeypatch):
     status, body = _get(export_dir, monkeypatch, {"Authorization": "Bearer nope"})
     assert status == 401 and b"ok" not in body
     assert _get(export_dir, monkeypatch, {"Authorization": "Bearer s3cret"}) == (200, b"ok")
+
+
+def test_token_file_rotation(tmp_path, monkeypatch):
+    token_file = tmp_path / "token"
+    token_file.write_text("one\n")
+    monkeypatch.setenv("LLM_EXPORT_TOKEN_FILE", str(token_file))
+    monkeypatch.setenv("LLM_EXPORT_TOKEN", "ignored")
+    assert export_server.is_authorized("Bearer one")
+    token_file.write_text("two\n")
+    assert not export_server.is_authorized("Bearer one")
+    assert export_server.is_authorized("Bearer two")
+    token_file.unlink()
+    assert not export_server.is_authorized("Bearer two")
