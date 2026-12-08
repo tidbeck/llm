@@ -1,5 +1,7 @@
 """A small admin HTTP server that runs maintenance commands for llm."""
 
+import hmac
+import os
 import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -13,6 +15,12 @@ ALLOWED_COMMANDS: dict[str, list[str]] = {
 
 class AdminHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        expected = os.environ.get("LLM_ADMIN_TOKEN", "")
+        given = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not expected or not hmac.compare_digest(given, expected):
+            self.send_response(401)
+            self.end_headers()
+            return
         query = parse_qs(urlparse(self.path).query)
         name = query.get("cmd", ["models"])[0]
         command = ALLOWED_COMMANDS.get(name)
