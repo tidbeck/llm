@@ -95,9 +95,39 @@ def test_fetch_failure_returns_generic_502(monkeypatch, exc):
         raise exc
 
     monkeypatch.setattr(mcf, "_open", boom)
+    monkeypatch.setenv(mcf.TOKEN_ENV_VAR, "secret-token")
     handler = mcf.ModelCardHandler.__new__(mcf.ModelCardHandler)
+    handler.headers = {"Authorization": "Bearer secret-token"}
     handler.path = "/?url=http://example.com/"
     sent = []
     handler._send = lambda status, payload: sent.append((status, payload))
     handler.do_GET()
     assert sent == [(502, {"error": "Could not fetch the URL"})]
+
+
+@pytest.mark.parametrize(
+    "token_env,header",
+    [
+        (None, None),
+        (None, "Bearer anything"),
+        ("secret-token", None),
+        ("secret-token", "Bearer wrong"),
+        ("secret-token", "Basic secret-token"),
+    ],
+)
+def test_unauthorized_requests_rejected_without_fetching(monkeypatch, token_env, header):
+    def fail(url):
+        raise AssertionError("must not fetch")
+
+    monkeypatch.setattr(mcf, "_open", fail)
+    if token_env is None:
+        monkeypatch.delenv(mcf.TOKEN_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(mcf.TOKEN_ENV_VAR, token_env)
+    handler = mcf.ModelCardHandler.__new__(mcf.ModelCardHandler)
+    handler.headers = {"Authorization": header} if header else {}
+    handler.path = "/?url=http://example.com/"
+    sent = []
+    handler._send = lambda status, payload: sent.append((status, payload))
+    handler.do_GET()
+    assert sent == [(401, {"error": "unauthorized"})]
