@@ -53,3 +53,17 @@ def test_authorized(server):
     assert _request(url, "GET", "secret") == 200
     assert _request(url, "DELETE", "secret") == 200
     assert not (cache / "a").exists()
+
+
+def test_list_excludes_hidden_symlinks_and_directories(server):
+    import json
+
+    url, cache = server
+    (cache / ".secret").write_text("x")
+    (cache / "subdir").mkdir()
+    (cache / "link").symlink_to("/etc/hostname")
+    (cache / "cache_item1.txt").write_text("x")
+    req = urllib.request.Request(url, method="GET")
+    req.add_header("Authorization", "Bearer secret")
+    with urllib.request.urlopen(req) as resp:
+        assert json.load(resp) == {"entries": ["a", "cache_item1.txt"]}
