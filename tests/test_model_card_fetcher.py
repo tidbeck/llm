@@ -1,3 +1,5 @@
+import http.client
+
 import pytest
 
 from llm import model_card_fetcher as mcf
@@ -82,3 +84,20 @@ def test_large_declared_content_length_small_body_accepted():
 def test_lying_content_length_still_capped():
     with pytest.raises(mcf.ResponseTooLarge):
         mcf._read_limited(_FakeResponse(b"x" * 50, {"Content-Length": "1"}), limit=10)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [OSError("/secret/path"), http.client.BadStatusLine("secret"), RuntimeError("secret")],
+)
+def test_fetch_failure_returns_generic_502(monkeypatch, exc):
+    def boom(url):
+        raise exc
+
+    monkeypatch.setattr(mcf, "_open", boom)
+    handler = mcf.ModelCardHandler.__new__(mcf.ModelCardHandler)
+    handler.path = "/?url=http://example.com/"
+    sent = []
+    handler._send = lambda status, payload: sent.append((status, payload))
+    handler.do_GET()
+    assert sent == [(502, {"error": "Could not fetch the URL"})]
