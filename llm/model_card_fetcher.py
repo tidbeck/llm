@@ -21,14 +21,10 @@ class ResponseTooLarge(ValueError):
 
 
 def _read_limited(response, limit: int = MAX_RESPONSE_BYTES) -> bytes:
-    """Read the body, raising ResponseTooLarge as soon as it exceeds limit bytes."""
-    declared = response.headers.get("Content-Length")
-    if declared is not None:
-        try:
-            if int(declared) > limit:
-                raise ResponseTooLarge("Response is too large")
-        except ValueError:
-            pass  # malformed header: rely on the byte cap below
+    """Read the body, raising ResponseTooLarge once it exceeds limit bytes.
+
+    Enforced on bytes actually read, never on the Content-Length header.
+    """
     data = response.read(limit + 1)
     if len(data) > limit:
         raise ResponseTooLarge("Response is too large")

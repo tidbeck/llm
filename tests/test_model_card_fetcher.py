@@ -70,9 +70,13 @@ def test_response_over_limit_aborted():
         mcf._read_limited(_FakeResponse(b"x" * 11), limit=10)
 
 
-def test_declared_content_length_over_limit_aborted():
-    with pytest.raises(mcf.ResponseTooLarge):
-        mcf._read_limited(_FakeResponse(b"x", {"Content-Length": "999"}), limit=10)
+def test_response_exactly_at_limit_accepted():
+    assert mcf._read_limited(_FakeResponse(b"x" * 10), limit=10) == b"x" * 10
+
+
+def test_large_declared_content_length_small_body_accepted():
+    body = b"x" * 5
+    assert mcf._read_limited(_FakeResponse(body, {"Content-Length": "999"}), limit=10) == body
 
 
 def test_lying_content_length_still_capped():
