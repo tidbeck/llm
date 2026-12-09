@@ -14,6 +14,24 @@ CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
 TOKEN_ENV_VAR = "LLM_CACHE_ADMIN_TOKEN"
 
 
+def list_cache_entries() -> list[str]:
+    """Names of regular, non-hidden, non-symlink files directly inside CACHE_DIR."""
+    if not os.path.isdir(CACHE_DIR):
+        return []
+    names = []
+    with os.scandir(CACHE_DIR) as it:
+        for entry in it:
+            name = entry.name
+            if name.startswith(".") or ".." in name:
+                continue
+            if "/" in name or "\\" in name or os.path.isabs(name):
+                continue
+            if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                continue
+            names.append(name)
+    return sorted(names)
+
+
 class CacheAdminHandler(BaseHTTPRequestHandler):
     def _authorized(self) -> bool:
         expected = os.environ.get(TOKEN_ENV_VAR, "")
@@ -29,8 +47,7 @@ class CacheAdminHandler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._send(401, {"error": "unauthorized"})
             return
-        entries = sorted(os.listdir(CACHE_DIR)) if os.path.isdir(CACHE_DIR) else []
-        self._send(200, {"entries": entries})
+        self._send(200, {"entries": list_cache_entries()})
 
     def do_DELETE(self) -> None:
         if not self._authorized():
