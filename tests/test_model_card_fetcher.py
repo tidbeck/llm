@@ -48,3 +48,37 @@ def test_public_http_urls_accepted(monkeypatch, url):
         lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 80))],
     )
     mcf.validate_url(url)
+
+
+class _FakeResponse:
+    def __init__(self, body, headers=None):
+        import io
+
+        self._io = io.BytesIO(body)
+        self.headers = headers or {}
+
+    def read(self, n=-1):
+        return self._io.read(n)
+
+
+def test_response_within_limit_returned():
+    assert mcf._read_limited(_FakeResponse(b"hello"), limit=10) == b"hello"
+
+
+def test_response_over_limit_aborted():
+    with pytest.raises(mcf.ResponseTooLarge):
+        mcf._read_limited(_FakeResponse(b"x" * 11), limit=10)
+
+
+def test_response_exactly_at_limit_accepted():
+    assert mcf._read_limited(_FakeResponse(b"x" * 10), limit=10) == b"x" * 10
+
+
+def test_large_declared_content_length_small_body_accepted():
+    body = b"x" * 5
+    assert mcf._read_limited(_FakeResponse(body, {"Content-Length": "999"}), limit=10) == body
+
+
+def test_lying_content_length_still_capped():
+    with pytest.raises(mcf.ResponseTooLarge):
+        mcf._read_limited(_FakeResponse(b"x" * 50, {"Content-Length": "1"}), limit=10)
