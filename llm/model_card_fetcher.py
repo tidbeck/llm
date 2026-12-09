@@ -1,7 +1,14 @@
-"""Fetch a model card from a URL a user gives, and return its text."""
+"""Fetch a model card from a URL a user gives, and return its text.
 
+Every request must carry ``Authorization: Bearer <token>`` where the token matches the
+``LLM_MODEL_CARD_FETCH_TOKEN`` environment variable. If that variable is not set, all requests are refused.
+The server listens on 127.0.0.1 by default.
+"""
+
+import hmac
 import ipaddress
 import json
+import os
 import socket
 import urllib.error
 import urllib.request
@@ -10,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 
 MAX_RESPONSE_BYTES = 1024 * 1024  # 1 MB
+TOKEN_ENV_VAR = "LLM_MODEL_CARD_FETCH_TOKEN"
 
 
 class ForbiddenURL(ValueError):
@@ -83,14 +91,29 @@ def _open(url: str):
 
 
 class ModelCardHandler(BaseHTTPRequestHandler):
+    def _authorized(self) -> bool:
+        expected = os.environ.get(TOKEN_ENV_VAR, "")
+        if not expected:
+            return False
+        header = self.headers.get("Authorization", "")
+        scheme, _, supplied = header.partition(" ")
+        if scheme.lower() != "bearer":
+            return False
+        return hmac.compare_digest(supplied.strip().encode(), expected.encode())
+
     def _send(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        if status == 401:
+            self.send_header("WWW-Authenticate", "Bearer")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if not self._authorized():
+            self._send(401, {"error": "unauthorized"})
+            return
         url = parse_qs(urlparse(self.path).query).get("url", [""])[0]
         try:
             with _open(url) as response:
@@ -109,5 +132,5 @@ class ModelCardHandler(BaseHTTPRequestHandler):
         self._send(200, {"url": url, "card": text})
 
 
-def serve(port: int = 8097) -> None:
-    HTTPServer(("0.0.0.0", port), ModelCardHandler).serve_forever()
+def serve(port: int = 8097, host: str = "127.0.0.1") -> None:
+    HTTPServer((host, port), ModelCardHandler).serve_forever()
