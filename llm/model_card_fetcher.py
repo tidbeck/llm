@@ -101,7 +101,9 @@ class ModelCardHandler(BaseHTTPRequestHandler):
         except ResponseTooLarge as ex:
             self._send(413, {"error": str(ex)})
             return
-        except (urllib.error.URLError, OSError):
+        except Exception:
+            # Includes URLError, OSError and http.client errors. Never echo
+            # exception text: it can hold hostnames, paths or upstream details.
             self._send(502, {"error": "Could not fetch the URL"})
             return
         self._send(200, {"url": url, "card": text})
