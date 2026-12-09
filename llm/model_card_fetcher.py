@@ -9,8 +9,30 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 
+MAX_RESPONSE_BYTES = 1024 * 1024  # 1 MB
+
+
 class ForbiddenURL(ValueError):
     pass
+
+
+class ResponseTooLarge(ValueError):
+    pass
+
+
+def _read_limited(response, limit: int = MAX_RESPONSE_BYTES) -> bytes:
+    """Read the body, raising ResponseTooLarge as soon as it exceeds limit bytes."""
+    declared = response.headers.get("Content-Length")
+    if declared is not None:
+        try:
+            if int(declared) > limit:
+                raise ResponseTooLarge("Response is too large")
+        except ValueError:
+            pass  # malformed header: rely on the byte cap below
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ResponseTooLarge("Response is too large")
+    return data
 
 
 def _ip_forbidden(address: str) -> bool:
@@ -76,9 +98,12 @@ class ModelCardHandler(BaseHTTPRequestHandler):
         url = parse_qs(urlparse(self.path).query).get("url", [""])[0]
         try:
             with _open(url) as response:
-                text = response.read().decode("utf-8", errors="replace")
+                text = _read_limited(response).decode("utf-8", errors="replace")
         except ForbiddenURL as ex:
             self._send(400, {"error": str(ex)})
+            return
+        except ResponseTooLarge as ex:
+            self._send(413, {"error": str(ex)})
             return
         except (urllib.error.URLError, OSError):
             self._send(502, {"error": "Could not fetch the URL"})
