@@ -34,6 +34,13 @@ def test_valid_name(root):
         "",
         "missing.txt",
         "a\x00b",
+        "sub/welcome.txt",
+        "welcome.txt\n",
+        "wel come.txt",
+        "..",
+        "a..b",
+        ".hidden",
+        "a" * 200,
     ],
 )
 def test_rejected(root, name):
