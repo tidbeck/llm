@@ -30,6 +30,17 @@ def resolve_template_path(name: str) -> Optional[str]:
 
 class TemplateHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        try:
+            self._serve_template()
+        except Exception:
+            # Never leak a stack trace, a path or system details to the caller.
+            self.send_error(500, "Internal server error")
+
+    def log_error(self, format: str, *args: object) -> None:
+        # Errors are logged without the request's path, which may name files.
+        super().log_error("%s", "template request failed")
+
+    def _serve_template(self) -> None:
         query = parse_qs(urlparse(self.path).query)
         name = query.get("name", [""])[0]
         if not is_valid_name(name):
