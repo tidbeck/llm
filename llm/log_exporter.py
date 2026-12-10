@@ -7,6 +7,8 @@ import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from llm.export_server import get_export_token, is_authorized
+
 # Only letters, digits, underscores and dashes: no path separators, dots or shell metacharacters.
 VALID_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 EXPORT_DIR = "/tmp"
@@ -37,8 +39,24 @@ def export_archive(name: str) -> str:
     return target
 
 
+def is_local_host_header(header: "str | None") -> bool:
+    """True if the Host header names the loopback address (blocks DNS rebinding)."""
+    if not header:
+        return False
+    host = header.rpartition(":")[0] if ":" in header and not header.endswith("]") else header
+    return host in ("127.0.0.1", "localhost")
+
+
 class ExportHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
+        if not is_local_host_header(self.headers.get("Host")):
+            self.send_error(403)
+            return
+        if not is_authorized(self.headers.get("Authorization")):
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", "Bearer")
+            self.end_headers()
+            return
         name = parse_qs(urlparse(self.path).query).get("name", ["logs"])[0]
         if not VALID_NAME.fullmatch(name):
             self.send_error(400)
@@ -50,4 +68,6 @@ class ExportHandler(BaseHTTPRequestHandler):
 
 
 def serve(port: int = 8096) -> None:
+    if not get_export_token():
+        raise RuntimeError("LLM_EXPORT_TOKEN or LLM_EXPORT_TOKEN_FILE must be set to start the export server")
     HTTPServer(("127.0.0.1", port), ExportHandler).serve_forever()

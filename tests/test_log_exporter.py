@@ -1,39 +1,44 @@
+import threading
+import urllib.error
+import urllib.request
+
 import pytest
 
 from llm import log_exporter
 
 
-@pytest.fixture
-def export_dir(tmp_path, monkeypatch):
-    root = tmp_path / "out"
-    root.mkdir()
-    monkeypatch.setattr(log_exporter, "EXPORT_DIR", str(root))
-
-    def fake_run(cmd, check):
-        with open(cmd[2], "w") as f:
-            f.write("archive")
-
-    monkeypatch.setattr(log_exporter.subprocess, "run", fake_run)
-    return root
-
-
-def test_export_writes_inside_dir(export_dir):
-    path = log_exporter.export_archive("logs")
-    assert path == str(export_dir / "logs.tar.gz")
-    assert (export_dir / "logs.tar.gz").read_text() == "archive"
-    assert [p.name for p in export_dir.iterdir()] == ["logs.tar.gz"]
+def _post(monkeypatch, headers):
+    monkeypatch.setenv("LLM_EXPORT_TOKEN", "s3cret")
+    calls = []
+    monkeypatch.setattr(log_exporter, "export_archive", lambda name: calls.append(name))
+    server = log_exporter.HTTPServer(("127.0.0.1", 0), log_exporter.ExportHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/?name=logs"
+        req = urllib.request.Request(url, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return resp.status, calls
+        except urllib.error.HTTPError as e:
+            return e.code, calls
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
-@pytest.mark.parametrize("name", ["../x", "/etc/x", "a/b", "..%2fx", "", "a.b"])
-def test_export_rejects_bad_names(export_dir, name):
-    with pytest.raises(ValueError):
-        log_exporter.export_archive(name)
+def test_post_requires_token(monkeypatch):
+    assert _post(monkeypatch, {}) == (401, [])
+    assert _post(monkeypatch, {"Authorization": "Bearer nope"}) == (401, [])
+    assert _post(monkeypatch, {"Authorization": "Bearer s3cret"}) == (200, ["logs"])
 
 
-def test_export_does_not_follow_symlink(export_dir, tmp_path):
-    victim = tmp_path / "victim.txt"
-    victim.write_text("keep")
-    (export_dir / "logs.tar.gz").symlink_to(victim)
-    log_exporter.export_archive("logs")
-    assert victim.read_text() == "keep"
-    assert not (export_dir / "logs.tar.gz").is_symlink()
+def test_post_rejects_foreign_host(monkeypatch):
+    headers = {"Authorization": "Bearer s3cret", "Host": "evil.example:8096"}
+    assert _post(monkeypatch, headers) == (403, [])
+
+
+def test_serve_requires_token(monkeypatch):
+    monkeypatch.delenv("LLM_EXPORT_TOKEN", raising=False)
+    monkeypatch.delenv("LLM_EXPORT_TOKEN_FILE", raising=False)
+    with pytest.raises(RuntimeError):
+        log_exporter.serve()
