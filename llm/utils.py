@@ -21,6 +21,13 @@ MIME_TYPE_FIXES = {
 
 
 class Fragment(str):
+    """
+    A string that remembers where it came from.
+
+    The text is the fragment's content. The ``source`` attribute holds where
+    that content was loaded from, such as a file path, a URL or ``-`` for
+    standard input, and is an empty string if no source was given.
+    """
 
     def __new__(cls, content, *args, **kwargs):
         # For immutable classes like str, __new__ creates the string object
